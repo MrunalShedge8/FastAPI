@@ -1,0 +1,138 @@
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+import mysql.connector
+
+app = FastAPI()
+
+def get_db_connection():
+    connection = mysql.connector.connect(
+        host="localhost",
+        user="root",
+        password="DBPASSWORD",
+        database="FastAPI"
+    )
+    return connection
+
+@app.get("/")
+def home():
+    return {"message": "Welcome to FastAPI"}
+
+@app.get("/health")
+def health_check():
+    try:
+        connection = get_db_connection()
+        if connection.is_connected():
+            connection.close()
+            return {
+                "status": "healthy",
+                "message": "API is running successfully",
+                "database": "connected"
+            }
+    except mysql.connector.Error:
+        return {
+            "status": "unhealthy",
+            "message": "API is running successfully",
+            "database": "disconnected"
+        }
+
+class Student(BaseModel):
+    name: str
+    email: str
+    course: str
+
+# Unindented out of the Student class
+@app.post("/students", status_code=201)
+def create_student(student: Student):
+    connection = get_db_connection()
+    cursor = connection.cursor()
+
+    query = """INSERT INTO students (name, email, course)
+               VALUES (%s, %s, %s)"""
+
+    values = (
+        student.name,
+        student.email,
+        student.course
+    )
+    cursor.execute(query, values)
+    connection.commit()
+    st_id = cursor.lastrowid
+    cursor.close()
+    connection.close()
+
+    return {"message": "Student created successfully", "student_id": st_id}
+
+# to get all students
+@app.get("/students")
+def get_students():
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+    query = "SELECT * FROM students"
+    cursor.execute(query)
+    students = cursor.fetchall()
+    cursor.close()
+    connection.close()
+    return {"students": students}
+
+# to fetch a single student
+@app.get("/students/{st_id}")
+def get_student(st_id: int):
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+    query = "SELECT * FROM students WHERE id = %s"
+    cursor.execute(query, (st_id,))
+    student = cursor.fetchone()
+    cursor.close()
+    connection.close()
+    if student is None:
+        raise HTTPException(status_code=404,detail="Student not found")
+    return student
+
+@app.put("/students/{st_id}")
+def update_student(st_id: int,student: Student):
+    connection=get_db_connection()
+    cursor=connection.cursor()
+
+    query="""UPDATE students 
+            SET name=%s,email=%s,course=%s 
+            WHERE id=%s"""
+    values=(student.name,
+            student.email,
+            student.course,
+            st_id)
+    cursor.execute(query,values)
+
+    connection.commit()
+
+    updated_rows=cursor.rowcount
+    cursor.close()
+    connection.close()
+    if updated_rows == 0:
+        raise HTTPException(
+            status_code=404,
+            detail="Student not found")
+    return {"message": "Student updated successfully"}
+
+@app.delete("/students/{student_id}")
+def delete_student(student_id: int):
+
+    connection = get_db_connection()
+    cursor = connection.cursor()
+
+    query = "DELETE FROM students WHERE id = %s"
+
+    cursor.execute(query, (student_id,))
+
+    connection.commit()
+
+    deleted_rows = cursor.rowcount
+
+    cursor.close()
+    connection.close()
+
+    if deleted_rows == 0:
+        raise HTTPException(
+            status_code=404,
+            detail="Student not found")
+
+    return {"message": "Student deleted successfully"}
